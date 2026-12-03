@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -172,7 +173,9 @@ class SabrGoogleVideoFD(FileDownloader):
                 outputs.append((work_path / kind, selected[0].get('filepath') or filename))
 
             command = [
-                runtime_info.path,
+                # The helper gets neither PATH nor the original working directory, so a bare command name such as
+                # `deno` or a relative path is resolved here with the PATH and working directory of yt-dlp
+                os.path.abspath(shutil.which(runtime_info.path) or runtime_info.path),
                 'run',
                 '--quiet',
                 '--no-prompt',

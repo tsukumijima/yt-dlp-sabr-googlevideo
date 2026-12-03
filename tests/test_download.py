@@ -369,3 +369,12 @@ def test_check_formats_does_not_start_a_playback() -> None:
 
     info = extract_info(format='251-sabr', check_formats='selected')
     assert info['format_id'] == '251-sabr'
+
+
+def test_deno_given_by_command_name_is_found_in_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Deno is started even when yt-dlp knows it only by the command name found in PATH."""
+
+    monkeypatch.setenv('PATH', f'{Path(find_deno()).parent}{os.pathsep}{os.environ.get("PATH", "")}')
+    with make_ydl(tmp_path, '251-sabr', js_runtimes={'deno': {'path': 'deno'}}) as ydl:
+        assert ydl.download([VIDEO_URL]) == 0
+    assert [path.suffix for path in tmp_path.iterdir()] == ['.webm']
