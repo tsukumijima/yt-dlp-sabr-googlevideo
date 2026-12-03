@@ -139,6 +139,11 @@ function handleFrame(id: number, kind: number, payload: Uint8Array): void {
     try {
         if (kind === FRAME_RESPONSE_HEAD) {
             const head = JSON.parse(decoder.decode(payload)) as { status: number; headers: [string, string][] };
+            // A Response with these statuses must not have a body, so the relayed body frames are ignored
+            if ([101, 103, 204, 205, 304].includes(head.status)) {
+                entry.resolve(new Response(null, { status: head.status, headers: head.headers }));
+                return;
+            }
             const body = new ReadableStream<Uint8Array>({
                 start(controller) {
                     entry.controller = controller;
@@ -163,9 +168,10 @@ function handleFrame(id: number, kind: number, payload: Uint8Array): void {
                 entry.reject(error);
             }
         }
-    } catch {
-        // The consumer stopped reading this response
+    } catch (error) {
+        // The consumer stopped reading this response, or the response could not be built from the relayed head
         pending.delete(id);
+        if (!entry.controller) entry.reject(error instanceof Error ? error : new Error(String(error)));
     }
 }
 
