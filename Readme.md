@@ -46,7 +46,7 @@ The temporary directory is named after the output file (for example `video.mp4.s
 
 - Python 3.13 or later
 - yt-dlp 2026.11.23 or later (installed with this plugin)
-- [Deno](https://docs.deno.com/runtime/getting_started/installation/) 2.3 or later
+- [Deno](https://docs.deno.com/runtime/getting_started/installation/) 2.8 or later (older releases lack Node.js APIs that the npm dependencies use)
   - yt-dlp finds Deno in the same way as for its JavaScript challenge solver. Use `--js-runtimes deno:/path/to/deno` if it is not in `PATH`.
   - On the first download, Deno downloads the npm packages pinned in [`deno.lock`](yt_dlp_sabr_googlevideo/deno/deno.lock) from the npm registry. These requests are made by Deno itself, not through yt-dlp.
 - FFmpeg, to merge the video and audio tracks

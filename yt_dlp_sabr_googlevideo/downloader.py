@@ -39,6 +39,9 @@ FRAME_ERROR = 4
 # Response headers that no longer describe the body after yt-dlp has decoded it
 DROPPED_RESPONSE_HEADERS = {'content-encoding', 'content-length', 'transfer-encoding'}
 
+# Oldest Deno that runs the helper (older releases lack Node.js APIs used by undici, a dependency of YouTube.js)
+MIN_DENO_VERSION = (2, 8, 0)
+
 
 class SabrGoogleVideoFD(FileDownloader):
     """
@@ -78,9 +81,11 @@ class SabrGoogleVideoFD(FileDownloader):
 
         runtime = self.ydl._js_runtimes.get('deno')  # pyright: ignore[reportPrivateUsage]
         runtime_info = runtime.info if runtime else None
-        if not runtime_info or not runtime_info.supported:
+        if not runtime_info or runtime_info.version_tuple < MIN_DENO_VERSION:
             raise DownloadError(
-                'SABR downloads require Deno 2.3 or later. Install Deno or point yt-dlp to it with --js-runtimes'
+                f'SABR downloads require Deno {".".join(map(str, MIN_DENO_VERSION))} or later '
+                f'(found: {runtime_info.version if runtime_info else "none"}). '
+                'Install Deno or point yt-dlp to it with --js-runtimes'
             )
 
         # --check-formats passes a single format without the video fields, so the video ID is kept in each format
