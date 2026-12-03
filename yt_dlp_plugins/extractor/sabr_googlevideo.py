@@ -52,5 +52,7 @@ class SabrGoogleVideoYoutubeIE(YoutubeIE, plugin_name='sabr_googlevideo'):
             max_attempts = int(configuration_arg('sabr_attempts', ['4'])[0])
             for sabr_format in extract_sabr_formats(player_responses, live_status):
                 sabr_format['_sabr_googlevideo']['maxAttempts'] = max_attempts
+                # --check-formats passes the format alone to the downloader, without the video ID of the info dict
+                sabr_format['_sabr_googlevideo']['videoId'] = video_id
                 yield sabr_format
         yield subtitles

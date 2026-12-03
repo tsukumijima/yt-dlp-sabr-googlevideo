@@ -105,6 +105,7 @@ Pass these with `--extractor-args "youtube:KEY=VALUE"`.
 - Live streams are left to the regular formats. Videos that are still live are not offered through SABR.
 - SABR formats cannot be written to standard output (`-o -`).
 - Time-range downloads (`--download-sections`) are not supported for SABR formats.
+- `--check-formats` does not test SABR formats, because a test would start a whole playback session. They are reported as available.
 - The plugin cannot help when YouTube refuses the player request itself (for example "Sign in to confirm you're not a bot" for every client). SABR only replaces the media transfer.
 - Without an accepted PO token, YouTube stops a SABR playback after about the first minute of media. Whether a token is accepted varies between playbacks and network routes; the plugin retries with new playbacks, but cannot guarantee success.
 

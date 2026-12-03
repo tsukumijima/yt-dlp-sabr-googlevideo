@@ -342,3 +342,10 @@ def test_default_selection_prefers_sabr_only_when_it_is_better(regular_height: i
     with make_ydl(Path('.')) as ydl:
         result = cast(dict[str, Any], ydl.process_ie_result(cast(Any, info), download=False))
     assert [f['format_id'] for f in result.get('requested_formats') or [result]] == expected
+
+
+def test_check_formats_does_not_start_a_playback() -> None:
+    """--check-formats accepts a SABR format without downloading it."""
+
+    info = extract_info(format='251-sabr', check_formats='selected')
+    assert info['format_id'] == '251-sabr'

@@ -83,14 +83,22 @@ class SabrGoogleVideoFD(FileDownloader):
                 'SABR downloads require Deno 2.3 or later. Install Deno or point yt-dlp to it with --js-runtimes'
             )
 
+        # --check-formats passes a single format without the video fields, so the video ID is kept in each format
+        video_id = formats[0]['_sabr_googlevideo'].get('videoId') or info_dict.get('id')
+        if (self.params or {}).get('test'):
+            # A test download would start a whole playback session, so report the format as usable without one
+            self.to_screen(f'[sabr_googlevideo] Skipping the test download of {formats[0].get("format_id")}')
+            return True
+
         # Name the work directory after the output file like the `.part` files of yt-dlp, so that it is clear
         # which download the directory belongs to
         output_path = Path(filename).resolve()
+        started = time.time()
         with TemporaryDirectory(prefix=f'{output_path.name}.sabr-', dir=output_path.parent) as work:
             work_path = Path(work)
             outputs: list[tuple[Path, str]] = []
             job: dict[str, Any] = {
-                'videoId': info_dict['id'],
+                'videoId': video_id,
             }
             cache_dir = self._prepare_cache_dir()
             if cache_dir:
@@ -100,6 +108,7 @@ class SabrGoogleVideoFD(FileDownloader):
                     continue
                 path = work_path / kind
                 track = dict(selected[0]['_sabr_googlevideo'])
+                track.pop('videoId', None)
                 job['maxAttempts'] = track.pop('maxAttempts', 4)
                 job[kind] = track
                 job[f'{kind}Path'] = str(path)
@@ -117,7 +126,7 @@ class SabrGoogleVideoFD(FileDownloader):
                 '--allow-env',
                 str(DENO_DIR / 'main.ts'),
             ]
-            self.write_debug(f'Starting SABR helper for {info_dict["id"]}: {" ".join(command)}')
+            self.write_debug(f'Starting SABR helper for {video_id}: {" ".join(command)}')
             result = self._run_helper(command, job, filename, info_dict)
 
             for kind, selected in (('video', video), ('audio', audio)):
@@ -133,6 +142,20 @@ class SabrGoogleVideoFD(FileDownloader):
                     raise DownloadError(f'The SABR helper did not write the {path.name} track')
                 path.replace(target)
 
+        # Report the end only after every track is in place, so that hooks can open the files
+        self._hook_progress(
+            {
+                'status': 'finished',
+                'downloaded_bytes': sum(
+                    (track or {}).get('bytes', 0)
+                    for kind, track in (result.get('tracks') or {}).items()
+                    if kind in ('video', 'audio')
+                ),
+                'elapsed': time.time() - started,
+                'filename': filename,
+            },
+            info_dict,
+        )
         attempts = result.get('attempts', 1)
         self.write_debug(f'[sabr_googlevideo] Timings: {(result.get("tracks") or {}).get("timings")}')
         self.to_screen(
@@ -316,19 +339,8 @@ class SabrGoogleVideoFD(FileDownloader):
                 process.wait()
                 executor.shutdown(wait=False, cancel_futures=True)
 
-        if result is None:
+        if result is None or process.returncode != 0:
             raise DownloadError(f'SABR download failed: {error_message or f"helper exited with {process.returncode}"}')
-        self._hook_progress(
-            {
-                'status': 'finished',
-                'downloaded_bytes': sum(
-                    (track or {}).get('bytes', 0) for track in (result.get('tracks') or {}).values()
-                ),
-                'elapsed': time.time() - started,
-                'filename': filename,
-            },
-            info_dict,
-        )
         return result
 
 
