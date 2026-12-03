@@ -355,7 +355,9 @@ def test_default_selection_prefers_sabr_only_when_it_is_better(regular_height: i
             'proto',
         ),
     }
-    with YoutubeDL(cast(Any, {'quiet': True})) as ydl:
+    # Without FFmpeg, yt-dlp switches its default to formats with both video and audio, so pass the default it uses
+    # when it can merge, to keep the result independent of whether FFmpeg is installed
+    with YoutubeDL(cast(Any, {'quiet': True, 'format': 'bestvideo*+bestaudio/best'})) as ydl:
         result = cast(dict[str, Any], ydl.process_ie_result(cast(Any, info), download=False))
     assert [f['format_id'] for f in result.get('requested_formats') or [result]] == expected
 
