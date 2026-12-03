@@ -54,6 +54,24 @@ def extract_sabr_formats(player_responses: list[dict[str, Any]], live_status: st
     if not streaming_url:
         return []
 
+    # Rank the quality labels like the YouTube extractor does, because it sorts formats by quality before resolution
+    quality_order = [
+        'tiny',
+        'audio_quality_ultralow',
+        'audio_quality_low',
+        'audio_quality_medium',
+        'audio_quality_high',
+        'small',
+        'medium',
+        'large',
+        'hd720',
+        'hd1080',
+        'hd1440',
+        'hd2160',
+        'hd2880',
+        'highres',
+    ]
+
     # Distinguish audio tracks by language only when the video has dubbed or descriptive tracks
     audio_track_ids = {key[1] for key in tracks if key[1]}
     formats: list[dict[str, Any]] = []
@@ -70,6 +88,11 @@ def extract_sabr_formats(player_responses: list[dict[str, Any]], live_status: st
             language_preference = 5
         else:
             language_preference = -1
+        quality_id = (
+            str(track.get('audioQuality') or '').lower()
+            if track.get('quality') in (None, '', 'tiny')
+            else str(track.get('quality'))
+        )
         codec_info: dict[str, Any] = parse_codecs(codecs.strip().removeprefix('codecs=').strip('"')) or {}
         is_video = codec_info.get('vcodec') not in (None, 'none')
         id_parts = [str(itag), language if len(audio_track_ids) > 1 else None, 'drc' if is_drc else None, 'sabr']
@@ -106,8 +129,10 @@ def extract_sabr_formats(player_responses: list[dict[str, Any]], live_status: st
                 'language': language,
                 'language_preference': language_preference,
                 'dynamic_range': 'HDR' if 'HDR' in str(track.get('qualityLabel', '')) else None,
+                'quality': (quality_order.index(quality_id) if quality_id in quality_order else -1) - is_drc / 2,
                 # Prefer regular HTTPS formats of the same quality, which do not need a SABR session
-                'source_preference': -1,
+                # The YouTube extractor gives regular formats -1 (and -5 to the possibly damaged format 22)
+                'source_preference': -2,
                 **codec_info,
                 '_sabr_googlevideo': {
                     'itag': itag,

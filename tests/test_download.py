@@ -10,6 +10,8 @@ from typing import Any, cast
 import pytest
 from yt_dlp import YoutubeDL
 
+from yt_dlp_sabr_googlevideo import extract_sabr_formats
+
 
 # A public 136-second video; SABR stops after about 60 seconds of media unless the PO token is accepted
 VIDEO_URL = 'https://www.youtube.com/watch?v=XqZsoesa55w'
@@ -229,3 +231,114 @@ def test_only_the_parsed_player_is_cached(tmp_path: Path) -> None:
     cached = [path.name for path in (cache_dir / 'sabr_googlevideo').iterdir()]
     assert len(cached) == 1
     assert cached[0].startswith('player-') and cached[0].endswith('.bin')
+
+
+@pytest.mark.parametrize(
+    ('regular_height', 'expected'),
+    [
+        (360, ['137-sabr', '140-sabr']),
+        (1080, ['137', '140']),
+    ],
+)
+def test_default_selection_prefers_sabr_only_when_it_is_better(regular_height: int, expected: list[str]) -> None:
+    """
+    The default format selection picks SABR tracks only when the regular formats are worse.
+
+    Args:
+        regular_height (int): Best height among the regular formats
+        expected (list[str]): Format IDs that the default selection should pick
+    """
+
+    # Build the formats from a player response in the shape YouTube returns, so that no request is made
+    player_response = {
+        'streamingData': {
+            'serverAbrStreamingUrl': 'https://rr1---sn-example.googlevideo.com/videoplayback?sabr=1',
+            'adaptiveFormats': [
+                {
+                    'itag': 137,
+                    'mimeType': 'video/mp4; codecs="avc1.640028"',
+                    'width': 1920,
+                    'height': 1080,
+                    'fps': 30,
+                    'bitrate': 4000000,
+                    'quality': 'hd1080',
+                    'qualityLabel': '1080p',
+                },
+                {
+                    'itag': 140,
+                    'mimeType': 'audio/mp4; codecs="mp4a.40.2"',
+                    'bitrate': 130000,
+                    'quality': 'tiny',
+                    'audioQuality': 'AUDIO_QUALITY_MEDIUM',
+                    'audioSampleRate': '44100',
+                    'audioChannels': 2,
+                },
+            ],
+        },
+    }
+    regular = [
+        {
+            'format_id': '18',
+            'url': 'https://rr1---sn-example.googlevideo.com/videoplayback?itag=18',
+            'ext': 'mp4',
+            'width': 640,
+            'height': 360,
+            'fps': 30,
+            'vcodec': 'avc1.42001E',
+            'acodec': 'mp4a.40.2',
+            'quality': 6,
+            'protocol': 'https',
+            'source_preference': -1,
+        }
+    ]
+    if regular_height == 1080:
+        regular += [
+            {
+                'format_id': '137',
+                'url': 'https://rr1---sn-example.googlevideo.com/videoplayback?itag=137',
+                'ext': 'mp4',
+                'width': 1920,
+                'height': 1080,
+                'fps': 30,
+                'vcodec': 'avc1.640028',
+                'acodec': 'none',
+                'quality': 9,
+                'protocol': 'https',
+                'source_preference': -1,
+            },
+            {
+                'format_id': '140',
+                'url': 'https://rr1---sn-example.googlevideo.com/videoplayback?itag=140',
+                'ext': 'm4a',
+                'vcodec': 'none',
+                'acodec': 'mp4a.40.2',
+                'audio_channels': 2,
+                'quality': 3,
+                'protocol': 'https',
+                'source_preference': -1,
+            },
+        ]
+    info: dict[str, Any] = {
+        'id': 'XqZsoesa55w',
+        'title': 'Test',
+        'extractor': 'youtube',
+        'extractor_key': 'Youtube',
+        'webpage_url': VIDEO_URL,
+        'formats': [*regular, *extract_sabr_formats([player_response], 'not_live')],
+        # The YouTube extractor sorts formats by these fields, starting with quality
+        '_format_sort_fields': (
+            'quality',
+            'res',
+            'fps',
+            'hdr:12',
+            'source',
+            'vcodec',
+            'channels',
+            'acodec',
+            'lang',
+            'proto',
+        ),
+    }
+    with make_ydl(Path('.')) as ydl:
+        result = cast(dict[str, Any], ydl.process_ie_result(cast(Any, info), download=False))
+    assert [f['format_id'] for f in result.get('requested_formats') or [result]] == expected
