@@ -162,3 +162,70 @@ def test_sabr_video_is_merged_with_https_audio(tmp_path: Path) -> None:
     result = probe(files[0])
     assert sorted((s['codec_type'], s['codec_name']) for s in result['streams']) == [('audio', 'aac'), ('video', 'av1')]
     assert float(result['format']['duration']) == pytest.approx(VIDEO_DURATION, abs=1)
+
+
+def test_equivalent_track_is_used_when_itag_is_missing(tmp_path: Path) -> None:
+    """When the WEB player response lacks the listed itag, a track of the same codec and size is downloaded."""
+
+    class WarningLogger:
+        """Collect the warnings that yt-dlp reports."""
+
+        def __init__(self) -> None:
+            self.warnings: list[str] = []
+
+        def debug(self, message: str) -> None:
+            pass
+
+        def info(self, message: str) -> None:
+            pass
+
+        def warning(self, message: str) -> None:
+            self.warnings.append(message)
+
+        def error(self, message: str) -> None:
+            pass
+
+    logger = WarningLogger()
+    with make_ydl(tmp_path, '137-sabr+140-sabr', logger=logger) as ydl:
+        info = cast(dict[str, Any], ydl.extract_info(VIDEO_URL, download=False))
+        # Simulate a listing client that offers an itag the WEB player does not know
+        video_format = next(f for f in info['formats'] if f['format_id'] == '137-sabr')
+        video_format['_sabr_googlevideo']['itag'] = 99999
+        ydl.process_ie_result(cast(Any, info), download=True)
+    files = [path for path in tmp_path.iterdir() if not path.name.startswith('.')]
+    assert len(files) == 1
+    result = probe(files[0])
+    codecs = {stream['codec_type']: stream for stream in result['streams']}
+    assert codecs['video']['codec_name'] == 'h264'
+    assert codecs['video']['height'] == 1080
+    assert float(result['format']['duration']) == pytest.approx(VIDEO_DURATION, abs=1)
+    assert any('itag 99999' in warning and 'itag 137' in warning for warning in logger.warnings)
+
+
+def test_work_directory_is_named_after_the_output_file(tmp_path: Path) -> None:
+    """The temporary work directory starts with the output file name and is removed after the download."""
+
+    seen: list[str] = []
+
+    def record_entries(progress: dict[str, Any]) -> None:
+        # Record the directory entries while the download is running
+        if progress['status'] == 'downloading':
+            seen.extend(path.name for path in tmp_path.iterdir() if path.is_dir())
+
+    with make_ydl(tmp_path, '251-sabr', progress_hooks=[record_entries]) as ydl:
+        assert ydl.download([VIDEO_URL]) == 0
+    assert seen
+    assert all(name.startswith('XqZsoesa55w.251-sabr.') and '.sabr-' in name for name in seen)
+    assert [path for path in tmp_path.iterdir() if path.is_dir()] == []
+
+
+def test_only_the_parsed_player_is_cached(tmp_path: Path) -> None:
+    """The parsed player is kept in yt-dlp's cache directory, while the session data with the visitor ID is not."""
+
+    cache_dir = tmp_path / 'cache'
+    output_dir = tmp_path / 'output'
+    with make_ydl(output_dir, '251-sabr', cachedir=str(cache_dir)) as ydl:
+        assert ydl.download([VIDEO_URL]) == 0
+    cached = [path.name for path in (cache_dir / 'sabr_googlevideo').iterdir()]
+    assert len(cached) == 1
+    assert cached[0].startswith('player-') and cached[0].endswith('.bin')

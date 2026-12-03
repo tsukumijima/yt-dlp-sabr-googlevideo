@@ -34,8 +34,13 @@ The plugin has two parts: a yt-dlp extractor override written in Python and a do
 
 A video track and an audio track of the same video are downloaded in one SABR session, and yt-dlp merges them as usual.
 
+The formats are listed from whichever player response yt-dlp fetched, but the download always uses a WEB player response. If the WEB player response does not offer the selected itag, the helper downloads the track with the same container, codec family, resolution and frame rate instead, and yt-dlp prints a warning.
+
+YouTube.js parses the JavaScript player of YouTube to decipher the streaming URL. The parsed player is kept in `sabr_googlevideo` under yt-dlp's cache directory and reused until YouTube changes the player, so that later downloads skip the parsing (with `--no-cache-dir`, every download parses the player). The session data of YouTube.js, which contains the visitor ID, is never cached.
+
 Deno runs the helper **without network permission**. Every HTTP request of the helper is relayed to yt-dlp over standard I/O and sent with `YoutubeDL.urlopen`, so `--proxy`, `--source-address` and the other network options of yt-dlp apply to all traffic, and nothing can bypass the proxy.  
-The relay only accepts HTTPS requests to YouTube, its media servers and the Google endpoints used by BotGuard. The helper may write only to a temporary directory next to the output file.
+The relay only accepts HTTPS requests to YouTube, its media servers and the Google endpoints used by BotGuard. The helper may write only to a temporary directory next to the output file and to its cache directory, and may read only its cache directory.  
+The temporary directory is named after the output file (for example `video.mp4.sabr-xxxxxxxx`), like the `.part` files of yt-dlp, and is removed when the download ends.
 
 ## Requirements
 
@@ -45,6 +50,7 @@ The relay only accepts HTTPS requests to YouTube, its media servers and the Goog
   - yt-dlp finds Deno in the same way as for its JavaScript challenge solver. Use `--js-runtimes deno:/path/to/deno` if it is not in `PATH`.
   - On the first download, Deno downloads the npm packages pinned in [`deno.lock`](yt_dlp_sabr_googlevideo/deno/deno.lock) from the npm registry. These requests are made by Deno itself, not through yt-dlp.
 - FFmpeg, to merge the video and audio tracks
+- About 250 MB of memory for each SABR download in addition to yt-dlp. The first download after YouTube changes its player needs about 450 MB, because YouTube.js parses the new player.
 
 ## Installation
 

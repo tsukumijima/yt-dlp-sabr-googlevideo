@@ -51,6 +51,7 @@ class SabrGoogleVideoFD(FileDownloader):
     # yt-dlp assigns these at runtime, but its type stubs do not declare them
     ydl: Any
     write_debug: Any
+    report_warning: Any
     _hook_progress: Any
 
     def real_download(self, filename: str, info_dict: Any) -> bool:
@@ -82,12 +83,18 @@ class SabrGoogleVideoFD(FileDownloader):
                 'SABR downloads require Deno 2.3 or later. Install Deno or point yt-dlp to it with --js-runtimes'
             )
 
-        with TemporaryDirectory(prefix='.sabr-', dir=Path(filename).resolve().parent) as work:
+        # Name the work directory after the output file like the `.part` files of yt-dlp, so that it is clear
+        # which download the directory belongs to
+        output_path = Path(filename).resolve()
+        with TemporaryDirectory(prefix=f'{output_path.name}.sabr-', dir=output_path.parent) as work:
             work_path = Path(work)
             outputs: list[tuple[Path, str]] = []
             job: dict[str, Any] = {
                 'videoId': info_dict['id'],
             }
+            cache_dir = self._prepare_cache_dir()
+            if cache_dir:
+                job['cacheDir'] = str(cache_dir)
             for kind, selected in (('video', video), ('audio', audio)):
                 if not selected:
                     continue
@@ -104,13 +111,22 @@ class SabrGoogleVideoFD(FileDownloader):
                 '--quiet',
                 '--no-prompt',
                 f'--config={DENO_DIR / "deno.json"}',
-                f'--allow-write={work_path}',
+                f'--allow-write={",".join(map(str, [work_path, *([cache_dir] if cache_dir else [])]))}',
+                *([f'--allow-read={cache_dir}'] if cache_dir else []),
                 # Dependencies such as undici read optional settings from environment variables
                 '--allow-env',
                 str(DENO_DIR / 'main.ts'),
             ]
             self.write_debug(f'Starting SABR helper for {info_dict["id"]}: {" ".join(command)}')
             result = self._run_helper(command, job, filename, info_dict)
+
+            for kind, selected in (('video', video), ('audio', audio)):
+                delivered = (result.get('tracks') or {}).get(kind) or {}
+                if selected and delivered.get('itag') not in (None, selected[0]['_sabr_googlevideo']['itag']):
+                    self.report_warning(
+                        f'[sabr_googlevideo] The WEB player does not offer itag {selected[0]["_sabr_googlevideo"]["itag"]}; '
+                        f'downloaded the equivalent itag {delivered["itag"]} instead'
+                    )
 
             for path, target in outputs:
                 if not path.is_file() or path.stat().st_size == 0:
@@ -124,6 +140,28 @@ class SabrGoogleVideoFD(FileDownloader):
             f'{"attempt" if attempts == 1 else "attempts"} ({result.get("rejections", 0)} rejected by YouTube)'
         )
         return True
+
+    def _prepare_cache_dir(self) -> Path | None:
+        """
+        Create the directory where the helper keeps the parsed YouTube player between downloads.
+
+        YouTube.js needs about 170 MB of memory to parse a new player, so reusing the result keeps
+        later downloads light. The directory is placed in yt-dlp's cache and follows `--no-cache-dir`.
+
+        Returns:
+            Path | None: Cache directory, or None when yt-dlp's cache is disabled or not writable
+        """
+
+        if not self.ydl.cache.enabled:
+            return None
+        # yt-dlp has no public accessor for its cache root, which it has resolved the same way for years
+        cache_dir = Path(getattr(self.ydl.cache, '_get_root_dir')()) / 'sabr_googlevideo'
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            self.report_warning(f'[sabr_googlevideo] Cannot create the cache directory {cache_dir}: {error}')
+            return None
+        return cache_dir
 
     def _run_helper(
         self,

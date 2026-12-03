@@ -39,6 +39,11 @@ interface TrackSelection {
   audioTrackId?: string | null;
   isDrc?: boolean | null;
   lastModified?: string | null;
+  // Used to pick an equivalent track when the WEB player response does not offer the itag
+  mimeType?: string | null;
+  height?: number | null;
+  fps?: number | null;
+  bitrate?: number | null;
 }
 
 interface Job {
@@ -48,6 +53,8 @@ interface Job {
   videoPath?: string;
   audioPath?: string;
   maxAttempts: number;
+  // Directory in yt-dlp's cache where the parsed player is kept between downloads
+  cacheDir?: string;
 }
 
 interface PendingResponse {
@@ -264,13 +271,41 @@ async function createWebPoMinter(): Promise<WebPoMinter> {
 
 Platform.shim.eval = (data: Types.BuildScriptResult) => new Function(data.output)();
 
-// Share the deciphering player between attempts so that player.js is downloaded only once
-// UniversalCache touches a directory even when not persistent, and Deno has no file read permission
+// Keep the deciphering player in memory between attempts, and in yt-dlp's cache directory between downloads.
+// Parsing player.js takes about 170 MB of heap, so a cached player keeps the peak memory of later downloads low.
+// UniversalCache is not used because it touches its own directory even when not persistent.
 const memory = new Map<string, ArrayBuffer>();
+let cacheDir: string | undefined;
+// Player IDs are hexadecimal, which also keeps other keys from becoming file paths
+const cachePath = (key: string) => (cacheDir && /^[0-9a-f]+$/.test(key) ? `${cacheDir}/player-${key}.bin` : undefined);
 const cache = {
   cache_dir: '',
-  get: (key: string) => Promise.resolve(memory.get(key)),
-  set: (key: string, value: ArrayBuffer) => Promise.resolve(void memory.set(key, value)),
+  async get(key: string): Promise<ArrayBuffer | undefined> {
+    const path = cachePath(key);
+    if (memory.has(key) || !path) return memory.get(key);
+    try {
+      const data = await Deno.readFile(path);
+      return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+    } catch (error) {
+      // A missing or unreadable cache only means that the player is parsed again
+      if (!(error instanceof Deno.errors.NotFound)) console.log(`Cannot read the cached player: ${error}`);
+      return undefined;
+    }
+  },
+  async set(key: string, value: ArrayBuffer): Promise<void> {
+    memory.set(key, value);
+    const path = cachePath(key);
+    if (!path) return;
+    // Write a temporary file and rename it, so that concurrent downloads never read a partial file
+    const temporary = `${path}.${crypto.randomUUID()}.tmp`;
+    try {
+      await Deno.writeFile(temporary, new Uint8Array(value));
+      await Deno.rename(temporary, path);
+    } catch (error) {
+      console.log(`Cannot cache the player: ${error}`);
+      await Deno.remove(temporary).catch(() => {});
+    }
+  },
   remove: (key: string) => Promise.resolve(void memory.delete(key)),
 };
 
@@ -291,18 +326,42 @@ async function requestPlayer(innertube: Innertube, videoId: string, reloadPlayba
   });
 }
 
+/** Returns the MIME type without parameters and the codec family, such as `video/mp4` and `avc1`. */
+function describeMimeType(mimeType: string | null | undefined): [string, string] {
+  const [type = '', parameters = ''] = (mimeType ?? '').split(';', 2);
+  const codec = parameters.match(/codecs="?([^".,]+)/)?.[1] ?? '';
+  return [type.trim(), codec];
+}
+
 function findFormat(formats: SabrFormat[], selection: TrackSelection): SabrFormat {
-  const candidates = formats.filter((format) =>
-    format.itag === selection.itag
-    && (selection.audioTrackId == null || format.audioTrackId === selection.audioTrackId)
-    && (selection.isDrc == null || !!format.isDrc === selection.isDrc)
-  );
+  const sameTrack = (format: SabrFormat) =>
+    (selection.audioTrackId == null || format.audioTrackId === selection.audioTrackId)
+    && (selection.isDrc == null || !!format.isDrc === selection.isDrc);
+  const candidates = formats.filter((format) => format.itag === selection.itag && sameTrack(format));
   const found = candidates.find((format) => format.lastModified === selection.lastModified) ?? candidates[0];
-  if (!found) {
-    const offered = [...new Set(formats.map((format) => format.itag))].join(", ");
-    throw new Error(`itag ${selection.itag} is not offered in the SABR session (offered: ${offered})`);
+  if (found) return found;
+
+  // The player response used for listing may come from another client and offer itags that WEB does not.
+  // Take the track with the same container, codec family and video size instead, preferring the closest bitrate.
+  const [type, codec] = describeMimeType(selection.mimeType);
+  const substitute = type && codec
+    ? formats
+      .filter((format) => {
+        const [formatType, formatCodec] = describeMimeType(format.mimeType);
+        return formatType === type && formatCodec === codec && sameTrack(format)
+          && (selection.height == null || format.height === selection.height)
+          && (selection.fps == null || format.fps === selection.fps);
+      })
+      .sort((a, b) =>
+        Math.abs((a.bitrate ?? 0) - (selection.bitrate ?? 0)) - Math.abs((b.bitrate ?? 0) - (selection.bitrate ?? 0))
+      )[0]
+    : undefined;
+  if (substitute) {
+    console.log(`itag ${selection.itag} is not offered in the SABR session; using the equivalent itag ${substitute.itag}`);
+    return substitute;
   }
-  return found;
+  const offered = [...new Set(formats.map((format) => format.itag))].join(', ');
+  throw new Error(`itag ${selection.itag} is not offered in the SABR session (offered: ${offered})`);
 }
 
 /**
@@ -317,7 +376,13 @@ async function runAttempt(job: Job, attempt: number): Promise<Record<string, unk
     timings[name] = Math.round(now - mark) / 1000;
     mark = now;
   };
-  const innertube = await Innertube.create({ fetch: relayFetch, cache, generate_session_locally: false });
+  // Every playback starts with a new visitor, so the session data holding the visitor ID is never cached
+  const innertube = await Innertube.create({
+    fetch: relayFetch,
+    cache,
+    enable_session_cache: false,
+    generate_session_locally: false,
+  });
   lap('session');
   const minter = await createWebPoMinter();
   lap('botguard');
@@ -478,6 +543,7 @@ async function runAttempt(job: Job, attempt: number): Promise<Record<string, unk
 async function main(): Promise<void> {
   readStdinFrames().catch((error) => send({ type: 'log', level: 'error', message: String(error) }));
   const job = await jobReceived;
+  cacheDir = job.cacheDir;
   const rejections: number[] = [];
   for (let attempt = 1; attempt <= job.maxAttempts; attempt++) {
     const started = performance.now();

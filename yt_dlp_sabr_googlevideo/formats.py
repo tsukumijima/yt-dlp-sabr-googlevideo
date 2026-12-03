@@ -74,7 +74,14 @@ def extract_sabr_formats(player_responses: list[dict[str, Any]], live_status: st
         is_video = codec_info.get('vcodec') not in (None, 'none')
         id_parts = [str(itag), language if len(audio_track_ids) > 1 else None, 'drc' if is_drc else None, 'sabr']
         quality = track.get('qualityLabel') if is_video else str(track.get('audioQuality', '')).lower()
+        # Start with the track name like yt-dlp does, so that selectors such as `format_note*=original` also match
+        track_name = ' '.join(
+            part
+            for part in (audio_track.get('displayName'), '(default)' if audio_track.get('audioIsDefault') else None)
+            if part
+        )
         note_parts = [
+            track_name or None,
             str(quality).removeprefix('audio_quality_') if quality else None,
             'DRC' if is_drc else None,
             'SABR',
@@ -107,6 +114,11 @@ def extract_sabr_formats(player_responses: list[dict[str, Any]], live_status: st
                     'audioTrackId': audio_track_id,
                     'isDrc': is_drc,
                     'lastModified': track.get('lastModified'),
+                    # Used to pick an equivalent track when the WEB player response does not offer this itag
+                    'mimeType': track.get('mimeType'),
+                    'height': track.get('height'),
+                    'fps': track.get('fps'),
+                    'bitrate': track.get('bitrate'),
                 },
             }
         )
