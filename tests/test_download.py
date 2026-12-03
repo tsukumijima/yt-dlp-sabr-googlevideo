@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -9,6 +10,7 @@ from typing import Any, cast
 
 import pytest
 from yt_dlp import YoutubeDL
+from yt_dlp.utils import DownloadError
 
 from yt_dlp_sabr_googlevideo import extract_sabr_formats
 
@@ -16,6 +18,39 @@ from yt_dlp_sabr_googlevideo import extract_sabr_formats
 # A public 136-second video; SABR stops after about 60 seconds of media unless the PO token is accepted
 VIDEO_URL = 'https://www.youtube.com/watch?v=XqZsoesa55w'
 VIDEO_DURATION = 136
+
+# Tests that download from YouTube run locally, while CI runs only the tests that make no request to YouTube
+requires_youtube = pytest.mark.skipif(
+    os.environ.get('CI') == 'true', reason='Real YouTube downloads run only outside CI'
+)
+
+# A player response in the shape YouTube returns, used by the tests that make no request to YouTube
+PLAYER_RESPONSE: dict[str, Any] = {
+    'streamingData': {
+        'serverAbrStreamingUrl': 'https://rr1---sn-example.googlevideo.com/videoplayback?sabr=1',
+        'adaptiveFormats': [
+            {
+                'itag': 137,
+                'mimeType': 'video/mp4; codecs="avc1.640028"',
+                'width': 1920,
+                'height': 1080,
+                'fps': 30,
+                'bitrate': 4000000,
+                'quality': 'hd1080',
+                'qualityLabel': '1080p',
+            },
+            {
+                'itag': 140,
+                'mimeType': 'audio/mp4; codecs="mp4a.40.2"',
+                'bitrate': 130000,
+                'quality': 'tiny',
+                'audioQuality': 'AUDIO_QUALITY_MEDIUM',
+                'audioSampleRate': '44100',
+                'audioChannels': 2,
+            },
+        ],
+    },
+}
 
 
 def find_deno() -> str:
@@ -94,6 +129,7 @@ def extract_info(**params: Any) -> dict[str, Any]:
     return cast(dict[str, Any], info)
 
 
+@requires_youtube
 def test_sabr_formats_are_listed_below_https() -> None:
     """SABR tracks are added as separate formats, and HTTPS stays preferred at the same quality."""
 
@@ -105,6 +141,7 @@ def test_sabr_formats_are_listed_below_https() -> None:
     assert all(f['protocol'] != 'sabr_googlevideo' for f in info['requested_formats'])
 
 
+@requires_youtube
 def test_sabr_formats_can_be_disabled() -> None:
     """The sabr=never extractor argument removes the SABR formats."""
 
@@ -112,6 +149,7 @@ def test_sabr_formats_can_be_disabled() -> None:
     assert all(f.get('protocol') != 'sabr_googlevideo' for f in info['formats'])
 
 
+@requires_youtube
 def test_video_and_audio_are_downloaded_in_one_session(tmp_path: Path) -> None:
     """A SABR video and audio pair beyond the first minute is downloaded completely and merged."""
 
@@ -127,6 +165,7 @@ def test_video_and_audio_are_downloaded_in_one_session(tmp_path: Path) -> None:
     assert float(result['format']['duration']) == pytest.approx(VIDEO_DURATION, abs=1)
 
 
+@requires_youtube
 @pytest.mark.parametrize(
     ('format_spec', 'codec_type', 'codec_name'),
     [
@@ -154,6 +193,7 @@ def test_single_track_is_downloaded(tmp_path: Path, format_spec: str, codec_type
     assert float(result['format']['duration']) == pytest.approx(VIDEO_DURATION, abs=1)
 
 
+@requires_youtube
 def test_sabr_video_is_merged_with_https_audio(tmp_path: Path) -> None:
     """A SABR video track can be combined with a regular HTTPS audio format."""
 
@@ -166,6 +206,7 @@ def test_sabr_video_is_merged_with_https_audio(tmp_path: Path) -> None:
     assert float(result['format']['duration']) == pytest.approx(VIDEO_DURATION, abs=1)
 
 
+@requires_youtube
 def test_equivalent_track_is_used_when_itag_is_missing(tmp_path: Path) -> None:
     """When the WEB player response lacks the listed itag, a track of the same codec and size is downloaded."""
 
@@ -204,6 +245,7 @@ def test_equivalent_track_is_used_when_itag_is_missing(tmp_path: Path) -> None:
     assert any('itag 99999' in warning and 'itag 137' in warning for warning in logger.warnings)
 
 
+@requires_youtube
 def test_work_directory_is_named_after_the_output_file(tmp_path: Path) -> None:
     """The temporary work directory starts with the output file name and is removed after the download."""
 
@@ -221,6 +263,7 @@ def test_work_directory_is_named_after_the_output_file(tmp_path: Path) -> None:
     assert [path for path in tmp_path.iterdir() if path.is_dir()] == []
 
 
+@requires_youtube
 def test_only_the_parsed_player_is_cached(tmp_path: Path) -> None:
     """The parsed player is kept in yt-dlp's cache directory, while the session data with the visitor ID is not."""
 
@@ -249,33 +292,6 @@ def test_default_selection_prefers_sabr_only_when_it_is_better(regular_height: i
         expected (list[str]): Format IDs that the default selection should pick
     """
 
-    # Build the formats from a player response in the shape YouTube returns, so that no request is made
-    player_response = {
-        'streamingData': {
-            'serverAbrStreamingUrl': 'https://rr1---sn-example.googlevideo.com/videoplayback?sabr=1',
-            'adaptiveFormats': [
-                {
-                    'itag': 137,
-                    'mimeType': 'video/mp4; codecs="avc1.640028"',
-                    'width': 1920,
-                    'height': 1080,
-                    'fps': 30,
-                    'bitrate': 4000000,
-                    'quality': 'hd1080',
-                    'qualityLabel': '1080p',
-                },
-                {
-                    'itag': 140,
-                    'mimeType': 'audio/mp4; codecs="mp4a.40.2"',
-                    'bitrate': 130000,
-                    'quality': 'tiny',
-                    'audioQuality': 'AUDIO_QUALITY_MEDIUM',
-                    'audioSampleRate': '44100',
-                    'audioChannels': 2,
-                },
-            ],
-        },
-    }
     regular = [
         {
             'format_id': '18',
@@ -324,7 +340,7 @@ def test_default_selection_prefers_sabr_only_when_it_is_better(regular_height: i
         'extractor': 'youtube',
         'extractor_key': 'Youtube',
         'webpage_url': VIDEO_URL,
-        'formats': [*regular, *extract_sabr_formats([player_response], 'not_live')],
+        'formats': [*regular, *extract_sabr_formats([PLAYER_RESPONSE], 'not_live')],
         # The YouTube extractor sorts formats by these fields, starting with quality
         '_format_sort_fields': (
             'quality',
@@ -339,11 +355,12 @@ def test_default_selection_prefers_sabr_only_when_it_is_better(regular_height: i
             'proto',
         ),
     }
-    with make_ydl(Path('.')) as ydl:
+    with YoutubeDL(cast(Any, {'quiet': True})) as ydl:
         result = cast(dict[str, Any], ydl.process_ie_result(cast(Any, info), download=False))
     assert [f['format_id'] for f in result.get('requested_formats') or [result]] == expected
 
 
+@requires_youtube
 def test_comma_and_long_output_names_are_handled(tmp_path: Path) -> None:
     """An output name with a comma and close to the 255-byte limit is downloaded into place."""
 
@@ -364,6 +381,7 @@ def test_comma_and_long_output_names_are_handled(tmp_path: Path) -> None:
     assert float(probe(files[0])['format']['duration']) == pytest.approx(VIDEO_DURATION, abs=1)
 
 
+@requires_youtube
 def test_check_formats_does_not_start_a_playback() -> None:
     """--check-formats accepts a SABR format without downloading it."""
 
@@ -371,6 +389,7 @@ def test_check_formats_does_not_start_a_playback() -> None:
     assert info['format_id'] == '251-sabr'
 
 
+@requires_youtube
 def test_deno_given_by_command_name_is_found_in_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Deno is started even when yt-dlp knows it only by the command name found in PATH."""
 
@@ -380,6 +399,7 @@ def test_deno_given_by_command_name_is_found_in_path(tmp_path: Path, monkeypatch
     assert [path.suffix for path in tmp_path.iterdir()] == ['.webm']
 
 
+@requires_youtube
 def test_relative_cache_directory_is_used(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A relative --cache-dir points the helper to the same cache as yt-dlp."""
 
@@ -387,3 +407,33 @@ def test_relative_cache_directory_is_used(tmp_path: Path, monkeypatch: pytest.Mo
     with make_ydl(tmp_path / 'output', '251-sabr', cachedir='cache') as ydl:
         assert ydl.download([VIDEO_URL]) == 0
     assert [path.name.startswith('player-') for path in (tmp_path / 'cache' / 'sabr_googlevideo').iterdir()] == [True]
+
+
+def test_plugin_is_loaded_into_yt_dlp() -> None:
+    """Installing the package replaces the YouTube extractor with the one that adds SABR formats."""
+
+    with YoutubeDL(cast(Any, {'quiet': True})) as ydl:
+        assert type(ydl.get_info_extractor('Youtube')).__name__ == 'SabrGoogleVideoYoutubeIE'
+
+
+def test_helper_relays_requests_through_yt_dlp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Deno helper starts, loads its dependencies and receives a failed request back from yt-dlp."""
+
+    def refuse(request: Any) -> Any:
+        # Stand in for a network failure so that no request leaves this machine
+        raise RuntimeError(f'refused by the test: {request.url}')
+
+    info: dict[str, Any] = {
+        'id': 'XqZsoesa55w',
+        'title': 'Test',
+        'extractor': 'youtube',
+        'extractor_key': 'Youtube',
+        'webpage_url': VIDEO_URL,
+        'formats': extract_sabr_formats([PLAYER_RESPONSE], 'not_live'),
+    }
+    with make_ydl(tmp_path, '137-sabr+140-sabr') as ydl:
+        monkeypatch.setattr(ydl, 'urlopen', refuse)
+        with pytest.raises(DownloadError, match=re.escape('refused by the test: https://www.youtube.com/')):
+            ydl.process_ie_result(cast(Any, info), download=True)
+    # The work directory is removed after the failure
+    assert list(tmp_path.iterdir()) == []

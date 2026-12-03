@@ -126,7 +126,7 @@ yarn lint
 deno check --config yt_dlp_sabr_googlevideo/deno/deno.json yt_dlp_sabr_googlevideo/deno/main.ts
 ```
 
-The tests download real videos from YouTube and require Deno and FFmpeg. Set the `DENO` environment variable to use a Deno binary outside `PATH`.
+Most tests download real videos from YouTube and require Deno and FFmpeg. Set the `DENO` environment variable to use a Deno binary outside `PATH`. When the `CI` environment variable is `true`, only the tests that make no request to YouTube run.
 
 ## License
 
