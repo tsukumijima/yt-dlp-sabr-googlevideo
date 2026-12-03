@@ -237,7 +237,8 @@ class SabrGoogleVideoFD(FileDownloader):
         if not self.ydl.cache.enabled:
             return None
         # yt-dlp has no public accessor for its cache root, which it has resolved the same way for years
-        cache_dir = Path(getattr(self.ydl.cache, '_get_root_dir')()) / 'sabr_googlevideo'
+        # The helper runs in the work directory, so a relative --cache-dir is resolved against yt-dlp's directory here
+        cache_dir = Path(getattr(self.ydl.cache, '_get_root_dir')()).resolve() / 'sabr_googlevideo'
         try:
             cache_dir.mkdir(parents=True, exist_ok=True)
         except OSError as error:

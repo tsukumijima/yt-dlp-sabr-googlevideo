@@ -378,3 +378,12 @@ def test_deno_given_by_command_name_is_found_in_path(tmp_path: Path, monkeypatch
     with make_ydl(tmp_path, '251-sabr', js_runtimes={'deno': {'path': 'deno'}}) as ydl:
         assert ydl.download([VIDEO_URL]) == 0
     assert [path.suffix for path in tmp_path.iterdir()] == ['.webm']
+
+
+def test_relative_cache_directory_is_used(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A relative --cache-dir points the helper to the same cache as yt-dlp."""
+
+    monkeypatch.chdir(tmp_path)
+    with make_ydl(tmp_path / 'output', '251-sabr', cachedir='cache') as ydl:
+        assert ydl.download([VIDEO_URL]) == 0
+    assert [path.name.startswith('player-') for path in (tmp_path / 'cache' / 'sabr_googlevideo').iterdir()] == [True]
