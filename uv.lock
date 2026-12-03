@@ -705,7 +705,7 @@ wheels = [
 
 [[package]]
 name = "yt-dlp-sabr-googlevideo"
-version = "0.0.0"
+version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "yt-dlp", extra = ["default"] },

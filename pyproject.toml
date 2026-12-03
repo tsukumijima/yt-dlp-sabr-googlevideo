@@ -1,6 +1,6 @@
 [project]
 name = "yt-dlp-sabr-googlevideo"
-version = "0.0.0"
+version = "0.1.0"
 description = "yt-dlp plugin that downloads YouTube SABR-only formats with LuanRT's googlevideo, YouTube.js and BgUtils running on Deno"
 readme = "Readme.md"
 license = "MIT"
