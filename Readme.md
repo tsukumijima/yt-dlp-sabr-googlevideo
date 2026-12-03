@@ -117,6 +117,14 @@ uv run task format
 uv run task test
 ```
 
+The Deno helper is linted with ESLint, which needs Node.js and Yarn:
+
+```bash
+yarn install
+yarn lint
+deno check --config yt_dlp_sabr_googlevideo/deno/deno.json yt_dlp_sabr_googlevideo/deno/main.ts
+```
+
 The tests download real videos from YouTube and require Deno and FFmpeg. Set the `DENO` environment variable to use a Deno binary outside `PATH`.
 
 ## License

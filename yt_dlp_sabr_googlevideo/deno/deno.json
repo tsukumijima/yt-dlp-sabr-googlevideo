@@ -1,13 +1,13 @@
 {
-  "imports": {
-    "bgutils-js": "npm:bgutils-js@4.0.3",
-    "bgutils-js/": "npm:/bgutils-js@4.0.3/",
-    "googlevideo/": "npm:/googlevideo@5.1.0/",
-    "jsdom": "npm:jsdom@31.0.1",
-    "youtubei.js": "npm:youtubei.js@18.3.0"
-  },
-  "lock": {
-    "path": "./deno.lock",
-    "frozen": true
-  }
+    "imports": {
+        "bgutils-js": "npm:bgutils-js@4.0.3",
+        "bgutils-js/": "npm:/bgutils-js@4.0.3/",
+        "googlevideo/": "npm:/googlevideo@5.1.0/",
+        "jsdom": "npm:jsdom@31.0.1",
+        "youtubei.js": "npm:youtubei.js@18.3.0"
+    },
+    "lock": {
+        "path": "./deno.lock",
+        "frozen": true
+    }
 }

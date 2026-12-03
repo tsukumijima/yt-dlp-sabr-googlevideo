@@ -1,0 +1,20 @@
+{
+    "name": "yt-dlp-sabr-googlevideo-lint",
+    "private": true,
+    "description": "Development tools for linting the Deno helper of yt-dlp-sabr-googlevideo",
+    "type": "module",
+    "packageManager": "yarn@1.22.22",
+    "scripts": {
+        "lint": "eslint --cache --cache-location ./node_modules/.cache/eslint --fix .",
+        "lint:check": "eslint ."
+    },
+    "devDependencies": {
+        "@eslint/js": "^10.0.1",
+        "@stylistic/eslint-plugin": "^6.0.1",
+        "eslint": "^10.16.0",
+        "eslint-plugin-import-x": "^4.18.1",
+        "eslint-plugin-unused-imports": "^4.4.1",
+        "typescript": "~6.0.3",
+        "typescript-eslint": "^8.74.0"
+    }
+}

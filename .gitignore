@@ -177,3 +177,6 @@ pyrightconfig.json
 
 .cursor/
 .codex/
+
+# Node.js packages for linting the Deno helper
+node_modules/
