@@ -1,0 +1,121 @@
+[project]
+name = "yt-dlp-sabr-googlevideo"
+version = "0.0.0"
+description = "yt-dlp plugin that downloads YouTube SABR-only formats with LuanRT's googlevideo, YouTube.js and BgUtils running on Deno"
+readme = "Readme.md"
+license = "MIT"
+license-files = ["License.txt"]
+requires-python = ">=3.13"
+authors = [
+    { name = "tsukumi", email = "tsukumijima@users.noreply.github.com" },
+]
+keywords = ["yt-dlp", "yt-dlp-plugin", "youtube", "sabr", "googlevideo", "deno"]
+classifiers = [
+    "Operating System :: POSIX",
+    "Operating System :: Unix",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Multimedia :: Video",
+    "Intended Audience :: Developers",
+]
+dependencies = [
+    # The default extras install the requests handler, which relays SABR media far faster than urllib
+    "yt-dlp[default]>=2026.11.23",
+]
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6,<1.0.0",
+    "taskipy>=1.14.1",
+]
+
+[project.urls]
+Homepage = "https://github.com/tsukumijima/yt-dlp-sabr-googlevideo"
+Source = "https://github.com/tsukumijima/yt-dlp-sabr-googlevideo"
+
+[tool.taskipy.tasks]
+lint = "ruff check --fix . ; pyright"
+format = "ruff format ."
+typecheck = "pyright"
+test = "pytest"
+
+[build-system]
+requires = ["uv_build>=0.13.12,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.uv.build-backend]
+# The helper package and the yt-dlp plugin namespace are at the repository root
+module-root = ""
+module-name = ["yt_dlp_sabr_googlevideo", "yt_dlp_plugins.extractor"]
+namespace = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+# Limit lines to 120 characters
+line-length = 120
+# Use four spaces for indentation
+indent-width = 4
+# Target Python 3.13
+target-version = "py313"
+
+[tool.ruff.lint]
+preview = true
+explicit-preview-rules = true
+# Enable flake8, pycodestyle, pyupgrade, isort, and Ruff rules
+select = ["F", "E", "W", "UP", "I", "RUF", "PLW1514"]
+ignore = [
+    "E501",    # Allow lines longer than the limit
+    "RUF001",  # Allow ambiguous Unicode characters in strings
+    "RUF002",  # Allow ambiguous Unicode characters in docstrings
+    "RUF003",  # Allow ambiguous Unicode characters in comments
+]
+
+[tool.ruff.lint.isort]
+# Leave two blank lines after the import block
+lines-after-imports = 2
+
+[tool.ruff.format]
+# Use single quotes
+quote-style = "single"
+# Use spaces for indentation
+indent-style = "space"
+
+[tool.pyright]
+# Target Python version
+pythonVersion = "3.13"
+# Use the project virtual environment
+venvPath = "."
+venv = ".venv"
+typeCheckingMode = "strict"
+pythonPlatform = "All"
+# Paths to check
+include = [
+    "yt_dlp_plugins/",
+    "yt_dlp_sabr_googlevideo/",
+    "tests/",
+]
+# Paths to exclude
+exclude = [
+    "**/__pycache__",
+    "**/.venv",
+]
+# Suppress some of the Pyright/Pylance type check errors
+## yt-dlp has no type annotations, so do not report unknown types derived from its APIs
+reportMissingTypeStubs = "none"
+reportUnknownArgumentType = "none"
+reportUnknownMemberType = "none"
+reportUnknownVariableType = "none"
+reportUnknownParameterType = "none"
+reportMissingParameterType = "none"
