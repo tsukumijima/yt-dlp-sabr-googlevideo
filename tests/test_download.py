@@ -344,6 +344,26 @@ def test_default_selection_prefers_sabr_only_when_it_is_better(regular_height: i
     assert [f['format_id'] for f in result.get('requested_formats') or [result]] == expected
 
 
+def test_comma_and_long_output_names_are_handled(tmp_path: Path) -> None:
+    """An output name with a comma and close to the 255-byte limit is downloaded into place."""
+
+    finished_files: list[bool] = []
+
+    def record_finished(progress: dict[str, Any]) -> None:
+        # The file must already be in place when the download is reported as finished
+        if progress['status'] == 'finished':
+            finished_files.append(Path(progress['filename']).is_file())
+
+    name = 'Yesterday, Today ' + 'x' * 220
+    with make_ydl(tmp_path, '251-sabr', progress_hooks=[record_finished]) as ydl:
+        ydl.params['outtmpl'] = {'default': str(tmp_path / f'{name}.%(ext)s')}
+        assert ydl.download([VIDEO_URL]) == 0
+    files = [path for path in tmp_path.iterdir()]
+    assert [path.name for path in files] == [f'{name}.webm']
+    assert finished_files == [True]
+    assert float(probe(files[0])['format']['duration']) == pytest.approx(VIDEO_DURATION, abs=1)
+
+
 def test_check_formats_does_not_start_a_playback() -> None:
     """--check-formats accepts a SABR format without downloading it."""
 

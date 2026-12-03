@@ -39,7 +39,7 @@ The formats are listed from whichever player response yt-dlp fetched, but the do
 YouTube.js parses the JavaScript player of YouTube to decipher the streaming URL. The parsed player is kept in `sabr_googlevideo` under yt-dlp's cache directory and reused until YouTube changes the player, so that later downloads skip the parsing (with `--no-cache-dir`, every download parses the player). The session data of YouTube.js, which contains the visitor ID, is never cached.
 
 Deno runs the helper **without network permission**. Every HTTP request of the helper is relayed to yt-dlp over standard I/O and sent with `YoutubeDL.urlopen`, so `--proxy`, `--source-address` and the other network options of yt-dlp apply to all traffic, and nothing can bypass the proxy.  
-The relay only accepts HTTPS requests to YouTube, its media servers and the Google endpoints used by BotGuard. The helper may write only to a temporary directory next to the output file and to its cache directory, and may read only its cache directory.  
+The relay only accepts HTTPS requests to YouTube, its media servers and the Google endpoints used by BotGuard, and fails a request whose redirects end at another host. The helper may write only to a temporary directory next to the output file and to its cache directory, may read only its cache directory, and may read only the few environment variables that its npm dependencies check.  
 The temporary directory is named after the output file (for example `video.mp4.sabr-xxxxxxxx`), like the `.part` files of yt-dlp, and is removed when the download ends.
 
 ## Requirements

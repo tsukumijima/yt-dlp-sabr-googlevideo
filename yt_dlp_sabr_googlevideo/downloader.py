@@ -42,6 +42,52 @@ DROPPED_RESPONSE_HEADERS = {'content-encoding', 'content-length', 'transfer-enco
 # Oldest Deno that runs the helper (older releases lack Node.js APIs used by undici, a dependency of YouTube.js)
 MIN_DENO_VERSION = (2, 8, 0)
 
+# Environment variables that Deno itself needs to locate its cache and to download the npm packages on first use
+## The helper script cannot read them: it may only read DENO_HELPER_ENV
+PASSED_ENV_NAMES = {
+    'HOME',
+    'USERPROFILE',
+    'LOCALAPPDATA',
+    'APPDATA',
+    'XDG_CACHE_HOME',
+    'SYSTEMROOT',
+    'TEMP',
+    'TMP',
+    'TMPDIR',
+    'HTTP_PROXY',
+    'HTTPS_PROXY',
+    'ALL_PROXY',
+    'NO_PROXY',
+    'SSL_CERT_FILE',
+    'SSL_CERT_DIR',
+}
+PASSED_ENV_PREFIXES = ('DENO_', 'NPM_CONFIG_')
+
+# Environment variables that the npm dependencies of the helper read for optional settings
+## The proxy variables that undici would read are left out, because every request goes through yt-dlp
+DENO_HELPER_ENV = ('BUF_BIGINT_DISABLE', 'CI', 'JEST_WORKER_ID', 'NO_COLOR', 'UNDICI_NO_WASM_SIMD', 'UNDICI_USE_MILO')
+
+
+def is_allowed_url(url: str) -> bool:
+    """
+    Check whether the helper may access a URL.
+
+    Args:
+        url (str): URL requested by the helper or reached by following redirects
+
+    Returns:
+        bool: Whether the URL is HTTPS on the default port of YouTube, its media servers or Google's endpoints
+    """
+
+    parts = urlsplit(url)
+    hostname = parts.hostname or ''
+    return (
+        parts.scheme == 'https'
+        and parts.port in (None, 443)
+        and parts.username is None
+        and (hostname == 'youtube.com' or hostname.endswith(ALLOWED_HOST_SUFFIXES))
+    )
+
 
 class SabrGoogleVideoFD(FileDownloader):
     """
@@ -97,27 +143,33 @@ class SabrGoogleVideoFD(FileDownloader):
 
         # Name the work directory after the output file like the `.part` files of yt-dlp, so that it is clear
         # which download the directory belongs to
+        ## The name is shortened so that the directory name stays within the 255-byte limit of file systems
         output_path = Path(filename).resolve()
+        name_prefix = output_path.name.encode()[:120].decode(errors='ignore')
         started = time.time()
-        with TemporaryDirectory(prefix=f'{output_path.name}.sabr-', dir=output_path.parent) as work:
+        with TemporaryDirectory(prefix=f'{name_prefix}.sabr-', dir=output_path.parent) as work:
             work_path = Path(work)
             outputs: list[tuple[Path, str]] = []
             job: dict[str, Any] = {
                 'videoId': video_id,
             }
+            # Deno splits permission lists at commas, so a cache directory with a comma in its path is not used
             cache_dir = self._prepare_cache_dir()
-            if cache_dir:
+            if cache_dir and ',' not in str(cache_dir):
                 job['cacheDir'] = str(cache_dir)
+            else:
+                cache_dir = None
             for kind, selected in (('video', video), ('audio', audio)):
                 if not selected:
                     continue
-                path = work_path / kind
                 track = dict(selected[0]['_sabr_googlevideo'])
                 track.pop('videoId', None)
                 job['maxAttempts'] = track.pop('maxAttempts', 4)
                 job[kind] = track
-                job[f'{kind}Path'] = str(path)
-                outputs.append((path, selected[0].get('filepath') or filename))
+                # The helper runs in the work directory and writes the tracks there by relative path,
+                # so that the permissions do not depend on the output file name, which may contain commas
+                job[f'{kind}Path'] = kind
+                outputs.append((work_path / kind, selected[0].get('filepath') or filename))
 
             command = [
                 runtime_info.path,
@@ -125,14 +177,13 @@ class SabrGoogleVideoFD(FileDownloader):
                 '--quiet',
                 '--no-prompt',
                 f'--config={DENO_DIR / "deno.json"}',
-                f'--allow-write={",".join(map(str, [work_path, *([cache_dir] if cache_dir else [])]))}',
+                f'--allow-write=.{f",{cache_dir}" if cache_dir else ""}',
                 *([f'--allow-read={cache_dir}'] if cache_dir else []),
-                # Dependencies such as undici read optional settings from environment variables
-                '--allow-env',
+                f'--allow-env={",".join(DENO_HELPER_ENV)}',
                 str(DENO_DIR / 'main.ts'),
             ]
             self.write_debug(f'Starting SABR helper for {video_id}: {" ".join(command)}')
-            result = self._run_helper(command, job, filename, info_dict)
+            result = self._run_helper(command, job, work_path, filename, info_dict)
 
             for kind, selected in (('video', video), ('audio', audio)):
                 delivered = (result.get('tracks') or {}).get(kind) or {}
@@ -195,6 +246,7 @@ class SabrGoogleVideoFD(FileDownloader):
         self,
         command: list[str],
         job: dict[str, Any],
+        work_path: Path,
         filename: str,
         info_dict: dict[str, Any],
     ) -> dict[str, Any]:
@@ -204,6 +256,7 @@ class SabrGoogleVideoFD(FileDownloader):
         Args:
             command (list[str]): Deno command line
             job (dict[str, Any]): Job description sent to the helper
+            work_path (Path): Work directory, used as the current directory of the helper
             filename (str): Output file name used in progress reports
             info_dict (dict[str, Any]): Info dict passed to progress hooks
 
@@ -229,14 +282,8 @@ class SabrGoogleVideoFD(FileDownloader):
         def relay(stdin: IO[bytes], message: dict[str, Any]) -> None:
             request_id: int = message['id']
             try:
-                url = urlsplit(message['url'])
-                hostname = url.hostname or ''
-                if (
-                    url.scheme != 'https'
-                    or url.port not in (None, 443)
-                    or url.username is not None
-                    or not (hostname == 'youtube.com' or hostname.endswith(ALLOWED_HOST_SUFFIXES))
-                ):
+                hostname = urlsplit(message['url']).hostname or ''
+                if not is_allowed_url(message['url']):
                     raise DownloadError(f'The SABR helper requested an unexpected host: {hostname}')
                 request = Request(
                     message['url'],
@@ -252,6 +299,12 @@ class SabrGoogleVideoFD(FileDownloader):
                     # Pass HTTP errors to the helper, which interprets the status itself
                     response = error.response
                 with response:
+                    # yt-dlp follows redirects by itself, so check where the response finally came from
+                    if not is_allowed_url(response.url):
+                        raise DownloadError(
+                            f'A request of the SABR helper was redirected to an unexpected host: '
+                            f'{urlsplit(response.url).hostname}'
+                        )
                     headers = [
                         [name, value]
                         for name, value in response.headers.items()
@@ -288,7 +341,15 @@ class SabrGoogleVideoFD(FileDownloader):
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                env={**os.environ, 'NO_COLOR': '1'},
+                cwd=work_path,
+                env={
+                    **{
+                        name: value
+                        for name, value in os.environ.items()
+                        if name.upper() in PASSED_ENV_NAMES or name.upper().startswith(PASSED_ENV_PREFIXES)
+                    },
+                    'NO_COLOR': '1',
+                },
             ) as process,
             ThreadPoolExecutor(max_workers=8, thread_name_prefix='sabr-relay') as executor,
         ):
